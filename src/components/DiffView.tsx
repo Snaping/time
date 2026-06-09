@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useAppStore } from '@/store'
+import { useLoadVersion } from '@/hooks/useLoadVersion'
 import type { CssRule, CssDiffModified } from '@/types'
 
 interface DiffDisplay {
@@ -20,6 +21,9 @@ export default function DiffView() {
 
   const leftHash = compareLeftIndex !== null ? commits[compareLeftIndex]?.hash : null
   const rightHash = compareRightIndex !== null ? commits[compareRightIndex]?.hash : null
+
+  useLoadVersion(leftHash)
+  useLoadVersion(rightHash)
 
   const diffs = useMemo((): DiffDisplay[] => {
     if (!leftHash || !rightHash) return []

@@ -13,7 +13,8 @@ import {
   Loader2,
 } from 'lucide-react'
 import { useAppStore } from '@/store'
-import { getFileHistory, getFileContent, parseCss } from '@/api'
+import { getFileHistory } from '@/api'
+import { useLoadVersion } from '@/hooks/useLoadVersion'
 import CommitTimeline from '@/components/CommitTimeline'
 import VersionPreview from '@/components/VersionPreview'
 import DiffView from '@/components/DiffView'
@@ -30,9 +31,6 @@ export default function Timeline() {
   const currentCommitIndex = useAppStore((s) => s.currentCommitIndex)
   const setCurrentCommitIndex = useAppStore((s) => s.setCurrentCommitIndex)
   const setCommits = useAppStore((s) => s.setCommits)
-  const setVersionContent = useAppStore((s) => s.setVersionContent)
-  const setVersionRules = useAppStore((s) => s.setVersionRules)
-  const versionContents = useAppStore((s) => s.versionContents)
   const isLoading = useAppStore((s) => s.isLoading)
   const setIsLoading = useAppStore((s) => s.setIsLoading)
   const setError = useAppStore((s) => s.setError)
@@ -62,25 +60,8 @@ export default function Timeline() {
     load()
   }, [repoPath, selectedFile, navigate, setCommits, setCurrentCommitIndex, setIsLoading, setError])
 
-  useEffect(() => {
-    if (commits.length === 0 || !repoPath || !selectedFile) return
-    const currentHash = commits[currentCommitIndex]?.hash
-    if (!currentHash) return
-    if (versionContents.has(currentHash)) return
-
-    const loadContent = async () => {
-      try {
-        const result = await getFileContent(repoPath, selectedFile, currentHash)
-        setVersionContent(currentHash, result.content || '')
-        const parsed = await parseCss(result.content || '')
-        setVersionRules(currentHash, parsed.rules || [])
-      } catch {
-        setVersionContent(currentHash, '')
-        setVersionRules(currentHash, [])
-      }
-    }
-    loadContent()
-  }, [currentCommitIndex, commits, repoPath, selectedFile, versionContents, setVersionContent, setVersionRules])
+  const currentHash = commits[currentCommitIndex]?.hash || null
+  useLoadVersion(currentHash)
 
   const tabs: { key: Tab; label: string; icon: React.ReactNode }[] = [
     { key: 'preview', label: '预览', icon: <Eye className="w-4 h-4" /> },

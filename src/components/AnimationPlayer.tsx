@@ -1,6 +1,7 @@
 import { useRef, useEffect, useCallback, useState } from 'react'
 import { Play, Pause, SkipBack, SkipForward, Gauge } from 'lucide-react'
 import { useAppStore } from '@/store'
+import { useLoadVersion } from '@/hooks/useLoadVersion'
 
 export default function AnimationPlayer() {
   const commits = useAppStore((s) => s.commits)
@@ -15,6 +16,11 @@ export default function AnimationPlayer() {
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false)
 
   const { playing, speed, fromIndex, toIndex, progress } = animationState
+
+  const fromHash = commits[fromIndex]?.hash
+  const toHash = commits[toIndex]?.hash
+  useLoadVersion(fromHash)
+  useLoadVersion(toHash)
 
   const interpolateCss = useCallback(
     (fromCss: string, toCss: string, t: number): string => {

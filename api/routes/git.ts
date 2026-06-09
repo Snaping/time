@@ -79,7 +79,11 @@ router.post('/file-history', async (req: Request, res: Response) => {
       return
     }
     const commits = output.split('\n').map((line) => {
-      const [hash, author, date, message] = line.split('|')
+      const parts = line.split('|')
+      const hash = parts[0]
+      const author = parts[1]
+      const date = parts[2]
+      const message = parts.slice(3).join('|')
       return { hash, author, date, message }
     })
     res.json({ commits })
