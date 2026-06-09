@@ -1,6 +1,8 @@
 import { useRef, useEffect, useCallback, useState } from 'react'
 import { Play, Pause, SkipBack, SkipForward, Gauge } from 'lucide-react'
 import { useAppStore } from '@/store'
+import { useVersionLoader } from '@/hooks/useVersionLoader'
+import type { CssRule } from '@/types'
 
 export default function AnimationPlayer() {
   const commits = useAppStore((s) => s.commits)
@@ -9,6 +11,7 @@ export default function AnimationPlayer() {
   const animationState = useAppStore((s) => s.animationState)
   const setAnimationState = useAppStore((s) => s.setAnimationState)
   const versionContents = useAppStore((s) => s.versionContents)
+  const versionRules = useAppStore((s) => s.versionRules)
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const rafRef = useRef<number>(0)
   const startTimeRef = useRef<number>(0)
@@ -16,32 +19,79 @@ export default function AnimationPlayer() {
 
   const { playing, speed, fromIndex, toIndex, progress } = animationState
 
-  const interpolateCss = useCallback(
-    (fromCss: string, toCss: string, t: number): string => {
-      const lines1 = fromCss.split('\n')
-      const lines2 = toCss.split('\n')
-      const maxLen = Math.max(lines1.length, lines2.length)
-      const result: string[] = []
-      for (let i = 0; i < maxLen; i++) {
-        if (t < 0.5) {
-          result.push(lines1[i] || '')
-        } else {
-          result.push(lines2[i] || '')
+  const fromHash = commits[fromIndex]?.hash
+  const toHash = commits[toIndex]?.hash
+  useVersionLoader([fromHash, toHash])
+
+  const interpolateRules = useCallback(
+    (fromRules: CssRule[], toRules: CssRule[], t: number): string => {
+      const fromMap = new Map<string, Map<string, string>>()
+      for (const rule of fromRules) {
+        const m = new Map<string, string>()
+        for (const p of rule.properties) m.set(p.property, p.value)
+        fromMap.set(rule.selector, m)
+      }
+      const toMap = new Map<string, Map<string, string>>()
+      for (const rule of toRules) {
+        const m = new Map<string, string>()
+        for (const p of rule.properties) m.set(p.property, p.value)
+        toMap.set(rule.selector, m)
+      }
+
+      const allSelectors = new Set([...fromMap.keys(), ...toMap.keys()])
+      const output: string[] = []
+
+      for (const selector of allSelectors) {
+        const fp = fromMap.get(selector) || new Map()
+        const tp = toMap.get(selector) || new Map()
+        const allProps = new Set([...fp.keys(), ...tp.keys()])
+        const props: string[] = []
+
+        for (const prop of allProps) {
+          const fv = fp.get(prop)
+          const tv = tp.get(prop)
+          if (fv === tv) {
+            props.push(`  ${prop}: ${fv};`)
+          } else if (fv !== undefined && tv !== undefined) {
+            const fn = parseFloat(fv)
+            const tn = parseFloat(tv)
+            if (!isNaN(fn) && !isNaN(tn)) {
+              const fUnit = fv.replace(/^-?[\d.]+/, '')
+              const tUnit = tv.replace(/^-?[\d.]+/, '')
+              const unit = fUnit || tUnit
+              const val = (fn + (tn - fn) * t).toFixed(2)
+              props.push(`  ${prop}: ${val}${unit};`)
+            } else {
+              props.push(`  ${prop}: ${t < 0.5 ? fv : tv};`)
+            }
+          } else if (fv !== undefined) {
+            if (t < 0.5) props.push(`  ${prop}: ${fv};`)
+          } else if (tv !== undefined) {
+            if (t >= 0.5) props.push(`  ${prop}: ${tv};`)
+          }
+        }
+
+        if (props.length > 0) {
+          output.push(`${selector} {\n${props.join('\n')}\n}`)
         }
       }
-      return result.join('\n')
+
+      return output.join('\n')
     },
     []
   )
 
   const getCurrentAnimatedCss = useCallback(() => {
-    const fromHash = commits[fromIndex]?.hash
-    const toHash = commits[toIndex]?.hash
     if (!fromHash || !toHash) return ''
-    const fromCss = versionContents.get(fromHash) || ''
-    const toCss = versionContents.get(toHash) || ''
-    return interpolateCss(fromCss, toCss, progress)
-  }, [fromIndex, toIndex, progress, commits, versionContents, interpolateCss])
+    const fromRules = versionRules.get(fromHash) || []
+    const toRules = versionRules.get(toHash) || []
+    if (fromRules.length === 0 && toRules.length === 0) {
+      const fromCss = versionContents.get(fromHash) || ''
+      const toCss = versionContents.get(toHash) || ''
+      return progress < 0.5 ? fromCss : toCss
+    }
+    return interpolateRules(fromRules, toRules, progress)
+  }, [fromHash, toHash, progress, versionRules, versionContents, interpolateRules])
 
   const buildPreviewHtml = useCallback(
     (css: string) => {
@@ -70,8 +120,6 @@ ${css}
   useEffect(() => {
     if (!playing) return
 
-    const fromHash = commits[fromIndex]?.hash
-    const toHash = commits[toIndex]?.hash
     if (!fromHash || !toHash) return
 
     const duration = 3000 / speed
@@ -96,7 +144,7 @@ ${css}
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current)
     }
-  }, [playing, speed, fromIndex, toIndex, setAnimationState, setCurrentCommitIndex, commits])
+  }, [playing, speed, fromHash, toHash, fromIndex, toIndex, setAnimationState, setCurrentCommitIndex])
 
   useEffect(() => {
     if (!iframeRef.current) return

@@ -14,52 +14,62 @@ interface CssRule {
   properties: CssProperty[]
 }
 
-function parseCssContent(content: string): CssRule[] {
+function extractRules(node: csstree.CssNode): CssRule[] {
   const rules: CssRule[] = []
+
+  function processRule(ruleNode: any) {
+    const selectors: string[] = []
+    if (ruleNode.prelude && ruleNode.prelude.type === 'SelectorList') {
+      csstree.walk(ruleNode.prelude, {
+        visit: 'Selector',
+        enter(selNode: any) {
+          selectors.push(csstree.generate(selNode))
+        },
+      })
+    }
+
+    const properties: CssProperty[] = []
+    if (ruleNode.block && ruleNode.block.type === 'Block') {
+      for (const child of ruleNode.block.children) {
+        if (child.type === 'Declaration') {
+          const important = child.important
+          const prop = child.property
+          const value = csstree.generate(child.value)
+          properties.push({ property: prop, value, important: !!important })
+        }
+      }
+    }
+
+    if (selectors.length > 0 && properties.length > 0) {
+      rules.push({
+        selector: selectors.join(', '),
+        properties,
+      })
+    }
+  }
+
+  csstree.walk(node, {
+    visit: 'Rule',
+    enter(ruleNode: any) {
+      processRule(ruleNode)
+    },
+  })
+
+  return rules
+}
+
+function parseCssContent(content: string): CssRule[] {
   try {
     const ast = csstree.parse(content, {
       parseAtrulePrelude: false,
       parseRulePrelude: true,
       parseValue: false,
     })
-
-    csstree.walk(ast, {
-      visit: 'Rule',
-      enter(node: any) {
-        const selectors: string[] = []
-        if (node.prelude && node.prelude.type === 'SelectorList') {
-          csstree.walk(node.prelude, {
-            visit: 'Selector',
-            enter(selNode: any) {
-              selectors.push(csstree.generate(selNode))
-            },
-          })
-        }
-
-        const properties: CssProperty[] = []
-        if (node.block && node.block.type === 'Block') {
-          for (const child of node.block.children) {
-            if (child.type === 'Declaration') {
-              const important = child.important
-              const prop = child.property
-              const value = csstree.generate(child.value)
-              properties.push({ property: prop, value, important: !!important })
-            }
-          }
-        }
-
-        if (selectors.length > 0 && properties.length > 0) {
-          rules.push({
-            selector: selectors.join(', '),
-            properties,
-          })
-        }
-      },
-    })
+    return extractRules(ast)
   } catch {
     // If CSS parsing fails, return empty rules
+    return []
   }
-  return rules
 }
 
 router.post('/parse', (req: Request, res: Response) => {

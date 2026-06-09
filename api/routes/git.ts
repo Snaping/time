@@ -40,14 +40,11 @@ router.post('/css-files', async (req: Request, res: Response) => {
       res.status(400).json({ error: '请提供仓库路径' })
       return
     }
-    const output = await execGit(
-      ['ls-files', '--', '*.css', '*.scss', '*.sass', '*.less'],
-      repoPath
-    )
+    const output = await execGit(['ls-files'], repoPath)
     const allFiles = output.split('\n').filter(Boolean)
     const cssExts = ['.css', '.scss', '.sass', '.less']
     const files = allFiles
-      .filter((f) => cssExts.some((ext) => f.endsWith(ext)))
+      .filter((f) => cssExts.some((ext) => f.toLowerCase().endsWith(ext)))
       .map((f) => ({
         path: f,
         name: path.basename(f),
@@ -68,7 +65,8 @@ router.post('/file-history', async (req: Request, res: Response) => {
     const output = await execGit(
       [
         'log',
-        '--pretty=format:%H|%an|%aI|%s',
+        '--all',
+        '--pretty=format:%H%x1f%an%x1f%aI%x1f%s',
         '--',
         filePath,
       ],
@@ -78,9 +76,14 @@ router.post('/file-history', async (req: Request, res: Response) => {
       res.json({ commits: [] })
       return
     }
-    const commits = output.split('\n').map((line) => {
-      const [hash, author, date, message] = line.split('|')
-      return { hash, author, date, message }
+    const commits = output.split('\n').filter(Boolean).map((line) => {
+      const parts = line.split('\x1f')
+      return {
+        hash: parts[0] || '',
+        author: parts[1] || '',
+        date: parts[2] || '',
+        message: parts[3] || '',
+      }
     })
     res.json({ commits })
   } catch (error: any) {
